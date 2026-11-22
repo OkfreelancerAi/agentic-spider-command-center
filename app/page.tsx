@@ -293,6 +293,18 @@ export default function CommandCenter() {
         </div>
       </section>
 
+      <section className="border-b border-cyan-300/10 bg-[#090d18]">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="text-sm font-semibold text-white">MIKA × SPIDER QUEST</div>
+            <p className="mt-1 text-xs text-zinc-400">Play real-world micro-work missions and turn verified research into productised service offers.</p>
+          </div>
+          <a href="/quest" className="inline-flex shrink-0 items-center justify-center rounded-lg border border-cyan-300/30 bg-cyan-300/10 px-4 py-2 text-xs font-bold text-cyan-100 transition hover:bg-cyan-300/20">
+            Play Spider Quest →
+          </a>
+        </div>
+      </section>
+
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 p-4 md:flex-row">
         <section className="flex flex-1 flex-col rounded-xl border border-zinc-800 bg-surface">
           <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-2 text-xs text-muted">
