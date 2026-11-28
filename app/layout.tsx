@@ -4,7 +4,8 @@ import { Providers } from "./providers";
 
 export const metadata: Metadata = {
   title: "Agentic Spider Command Center",
-  description: "Owner-locked agentic intel + Genius Strategy — 0xF4BAaf1D85753A857Aa9C4AeBa877D7864bE48aA",
+  description:
+    "Agent intel and Genius Strategy. Connect a Base or Solana wallet to sign. Payout addresses are receive-only.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

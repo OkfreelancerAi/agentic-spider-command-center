@@ -1,48 +1,171 @@
 "use client";
 
-import { useAccount, useConnect, useDisconnect } from "wagmi";
+import { useAccount, useConnect, useDisconnect, useSwitchChain } from "wagmi";
+import { base } from "wagmi/chains";
 import { useState, useRef, useEffect } from "react";
 import { isOwner, OWNER_ADDRESS, OWNER_LINKS } from "@/lib/owner";
-import { callFullAuto, callMetaIntelligence } from "@/lib/otto";
+import { DEFAULT_ADDRESSES } from "@/lib/addresses";
+import { callFullAuto, callMetaIntelligence, type WalletContext } from "@/lib/otto";
 import { createSpiderSwarm, runSpiderSwarm, type SpiderSwarm } from "@/lib/spider";
 import { generateGeniusStrategy, type GeniusStrategy } from "@/lib/genius";
-import { Terminal, Zap, Bot, Users, Crosshair, Brain, ShieldCheck, Coins, Activity } from "lucide-react";
+import { createAgentJob, type AgentJob } from "@/lib/jobs";
+import { useSolanaWallet } from "@/lib/solana-wallet";
+import { Terminal, Zap, Bot, Users, Crosshair, Brain, ShieldCheck, Coins, Activity, Wallet } from "lucide-react";
 import SignalConstellation from "./components/signal-constellation";
 
 type LogEntry = {
   id: string;
   type: "system" | "user" | "result" | "error";
   text: string;
-  data?: any;
+  data?: unknown;
 };
 
+function trimAmount(value: string) {
+  const [whole, frac = ""] = value.split(".");
+  const short = frac.slice(0, 6).replace(/0+$/, "");
+  return short ? `${whole}.${short}` : whole;
+}
+
+type BalanceRow = { balance: string | null; error: string | null; symbol: string };
+
 export default function CommandCenter() {
-  const { address, isConnected } = useAccount();
+  const { address, isConnected, chainId } = useAccount();
   const { connect, connectors } = useConnect();
   const { disconnect } = useDisconnect();
+  const { switchChain } = useSwitchChain();
+  const solana = useSolanaWallet();
 
   const [input, setInput] = useState("");
   const [logs, setLogs] = useState<LogEntry[]>([
     {
       id: "boot",
       type: "system",
-      text: `Agentic Spider Command Center online. Owner locked to ${OWNER_ADDRESS.slice(0, 6)}…${OWNER_ADDRESS.slice(-4)} | Farcaster ${OWNER_LINKS.farcaster} | X ${OWNER_LINKS.x}`,
+      text: `Agentic Spider online. Connect a wallet to sign — payout addresses are receive-only. Operator ${OWNER_LINKS.x} · Farcaster ${OWNER_LINKS.farcaster}`,
     },
   ]);
   const [swarm, setSwarm] = useState<SpiderSwarm | null>(null);
   const [strategy, setStrategy] = useState<GeniusStrategy | null>(null);
+  const [jobs, setJobs] = useState<AgentJob[]>([]);
   const [priceCap, setPriceCap] = useState(0.05);
   const [busy, setBusy] = useState(false);
+  const [payoutBal, setPayoutBal] = useState<{ base: BalanceRow; solana: BalanceRow } | null>(null);
+  const [baseBal, setBaseBal] = useState<BalanceRow | null>(null);
+  const [solBal, setSolBal] = useState<BalanceRow | null>(null);
+  const [allowedHosts, setAllowedHosts] = useState<string[]>([]);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const owner = isOwner(address);
+  const onBase = chainId === base.id;
+  const signer: WalletContext = solana.address
+    ? { chain: "solana", walletAddress: solana.address }
+    : isConnected && address
+      ? { chain: "base", walletAddress: address }
+      : { chain: null, walletAddress: null };
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [logs]);
 
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/balances?scope=payout")
+      .then((r) => r.json())
+      .then((json) => {
+        if (cancelled) return;
+        setPayoutBal({
+          base: { balance: json.base?.balance ?? null, error: json.base?.error ?? null, symbol: "ETH" },
+          solana: { balance: json.solana?.balance ?? null, error: json.solana?.error ?? null, symbol: "SOL" },
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPayoutBal({
+            base: { balance: null, error: "Base RPC unavailable", symbol: "ETH" },
+            solana: { balance: null, error: "Solana RPC unavailable", symbol: "SOL" },
+          });
+        }
+      });
+    fetch("/api/config")
+      .then((r) => r.json())
+      .then((json) => {
+        if (!cancelled) setAllowedHosts(json.spiderAllowedHosts || []);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isConnected || !address) {
+      setBaseBal(null);
+      return;
+    }
+    let cancelled = false;
+    setBaseBal(null);
+    fetch(`/api/balances?chain=base&address=${address}`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (!cancelled) setBaseBal({ balance: json.balance ?? null, error: json.error ?? null, symbol: "ETH" });
+      })
+      .catch(() => {
+        if (!cancelled) setBaseBal({ balance: null, error: "Balance unavailable", symbol: "ETH" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [address, isConnected]);
+
+  useEffect(() => {
+    if (!solana.address) {
+      setSolBal(null);
+      return;
+    }
+    let cancelled = false;
+    const wallet = solana.address;
+    setSolBal(null);
+    fetch(`/api/balances?chain=solana&address=${wallet}`)
+      .then((r) => r.json())
+      .then((json) => {
+        if (!cancelled) setSolBal({ balance: json.balance ?? null, error: json.error ?? null, symbol: "SOL" });
+      })
+      .catch(() => {
+        if (!cancelled) setSolBal({ balance: null, error: "Balance unavailable", symbol: "SOL" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [solana.address]);
+
   function addLog(entry: Omit<LogEntry, "id">) {
     setLogs((prev) => [...prev, { ...entry, id: `${Date.now()}-${Math.random()}` }]);
+  }
+
+  function fmtBal(row?: BalanceRow | null) {
+    if (!row) return "—";
+    if (row.balance != null) return `${trimAmount(row.balance)} ${row.symbol}`;
+    return row.error ? "unavailable" : "…";
+  }
+
+  function trackJob(partial: Pick<AgentJob, "agentId" | "input"> & Partial<AgentJob>) {
+    const chain = partial.chain || signer.chain || "base";
+    const walletAddress = partial.walletAddress ?? signer.walletAddress ?? "";
+    const job = createAgentJob({ ...partial, chain, walletAddress });
+    setJobs((prev) => [job, ...prev].slice(0, 16));
+    return job.id;
+  }
+
+  function patchJob(id: string, patch: Partial<AgentJob>) {
+    setJobs((prev) => prev.map((job) => (job.id === id ? { ...job, ...patch } : job)));
+  }
+
+  function connectBase() {
+    const injected = connectors.find((c) => c.id === "injected") || connectors[0];
+    if (!injected) {
+      addLog({ type: "error", text: "No Base wallet found in this browser." });
+      return;
+    }
+    connect({ connector: injected });
   }
 
   async function handleCommand(raw: string) {
@@ -59,19 +182,60 @@ export default function CommandCenter() {
       setBusy(true);
 
       if (cmd === "/connect") {
+        if (arg === "solana" || arg === "sol") {
+          try {
+            const next = await solana.connect();
+            addLog({ type: "system", text: `Solana wallet connected: ${next}` });
+          } catch (e: unknown) {
+            addLog({ type: "error", text: e instanceof Error ? e.message : String(e) });
+          }
+          return;
+        }
         if (isConnected) {
-          addLog({ type: "system", text: `Already connected: ${address}` });
+          addLog({ type: "system", text: `Base already connected: ${address}` });
         } else {
-          const c = connectors[0];
-          if (c) connect({ connector: c });
-          else addLog({ type: "error", text: "No wallet connector found" });
+          connectBase();
+          addLog({ type: "system", text: "Requesting Base wallet…" });
         }
         return;
       }
 
       if (cmd === "/disconnect") {
+        if (arg === "solana" || arg === "sol") {
+          await solana.disconnect();
+          addLog({ type: "system", text: "Solana wallet disconnected" });
+          return;
+        }
         disconnect();
-        addLog({ type: "system", text: "Disconnected" });
+        addLog({ type: "system", text: "Base wallet disconnected" });
+        return;
+      }
+
+      if (cmd === "/send" || cmd === "/transfer" || cmd === "/pay") {
+        if (!signer.walletAddress) {
+          addLog({
+            type: "error",
+            text: "Connect wallet. Payout addresses cannot sign or send funds.",
+          });
+          trackJob({
+            agentId: "payments",
+            input: { command: line },
+            status: "failed",
+            error: "WALLET_REQUIRED",
+            walletAddress: "",
+          });
+          return;
+        }
+        addLog({
+          type: "system",
+          text: `A ${signer.chain} transaction would need a signature from ${signer.walletAddress}. Nothing was broadcast.`,
+        });
+        trackJob({
+          agentId: "payments",
+          input: { command: line, broadcast: false },
+          status: "failed",
+          error: "SIGNATURE_REQUIRED_NOT_BROADCAST",
+        });
         return;
       }
 
@@ -90,8 +254,10 @@ export default function CommandCenter() {
           return;
         }
         addLog({ type: "system", text: `Full Auto → "${arg}" (cap $${priceCap})…` });
-        const res = await callFullAuto(arg, priceCap);
-        addLog({ type: "result", text: res.live ? "Full Auto (LIVE)" : "Full Auto (mock)", data: res });
+        const jobId = trackJob({ agentId: "otto-full-auto", input: { ask: arg }, status: "running" });
+        const res = await callFullAuto(arg, priceCap, signer);
+        patchJob(jobId, { status: "completed", result: res, txHash: undefined });
+        addLog({ type: "result", text: res.live ? "Full Auto (LIVE)" : "Full Auto (mock, no payment)", data: res });
         return;
       }
 
@@ -101,8 +267,10 @@ export default function CommandCenter() {
           return;
         }
         addLog({ type: "system", text: `Meta-Intelligence → "${arg}"...` });
-        const res = await callMetaIntelligence(arg, priceCap);
-        addLog({ type: "result", text: res.live ? "Meta (LIVE)" : "Meta (mock)", data: res });
+        const jobId = trackJob({ agentId: "otto-meta", input: { ask: arg }, status: "running" });
+        const res = await callMetaIntelligence(arg, priceCap, signer);
+        patchJob(jobId, { status: "completed", result: res });
+        addLog({ type: "result", text: res.live ? "Meta (LIVE)" : "Meta (mock, no payment)", data: res });
         return;
       }
 
@@ -111,17 +279,29 @@ export default function CommandCenter() {
           addLog({ type: "error", text: "Usage: /spider <topic>" });
           return;
         }
-        const s = createSpiderSwarm(arg);
+        const s = createSpiderSwarm(arg, {
+          chain: signer.chain,
+          walletAddress: signer.walletAddress,
+        });
         setSwarm(s);
+        const jobId = trackJob({
+          agentId: "spider",
+          chain: signer.chain || "base",
+          walletAddress: signer.walletAddress || "",
+          input: { topic: arg, allowedHosts, payment: false },
+          status: "running",
+        });
         addLog({
           type: "system",
-          text: `Spider swarm launched for "${arg}" — ${s.tasks.length} crawler subagents (parallel Full Auto)`,
+          text: signer.walletAddress
+            ? `Spider swarm for "${arg}" on ${signer.chain} signer ${signer.walletAddress}. Public scout — no payment.`
+            : `Spider swarm for "${arg}". No wallet connected, so this is a public scout. Payout addresses are not used as a signer.`,
         });
 
         const finished = await runSpiderSwarm(
           s,
           async (ask) => {
-            const r = await callFullAuto(ask, priceCap);
+            const r = await callFullAuto(ask, priceCap, signer);
             return r.data ?? r;
           },
           (partial) => setSwarm({ ...partial })
@@ -130,6 +310,11 @@ export default function CommandCenter() {
         setSwarm(finished);
         const done = finished.tasks.filter((t) => t.status === "done").length;
         const err = finished.tasks.filter((t) => t.status === "error").length;
+        patchJob(jobId, {
+          status: err && !done ? "failed" : "completed",
+          result: { done, err },
+          error: err ? `${err} task(s) failed` : undefined,
+        });
         addLog({
           type: "result",
           text: `Spider complete: ${done} ok, ${err} failed`,
@@ -146,6 +331,12 @@ export default function CommandCenter() {
         // Fuse with latest spider if available
         const g = generateGeniusStrategy(arg, undefined, swarm);
         setStrategy(g);
+        trackJob({
+          agentId: "genius",
+          input: { goal: arg },
+          status: "completed",
+          result: { confidence: g.confidence, riskLevel: g.riskLevel },
+        });
         addLog({
           type: "result",
           text: swarm
@@ -194,7 +385,15 @@ export default function CommandCenter() {
       if (cmd === "/receipts") {
         addLog({
           type: "system",
-          text: "Receipts: appear here after live x402 calls (set X402_PRIVATE_KEY on Vercel)",
+          text: "No live receipts. Payments stay locked, and payout addresses never auto-send.",
+        });
+        return;
+      }
+
+      if (cmd === "/balance") {
+        addLog({
+          type: "system",
+          text: `Payout Base ${fmtBal(payoutBal?.base)} · Payout Solana ${fmtBal(payoutBal?.solana)} · Connected Base ${isConnected ? fmtBal(baseBal) : "not connected"} · Connected Solana ${solana.address ? fmtBal(solBal) : "not connected"}`,
         });
         return;
       }
@@ -202,15 +401,17 @@ export default function CommandCenter() {
       if (cmd === "/help") {
         addLog({
           type: "system",
-          text: "Commands: /connect /full-auto /meta /spider /genius /optimize /collab /receipts /cap /help",
+          text: "Commands: /connect /connect solana /full-auto /meta /spider /genius /optimize /balance /collab /receipts /cap /help",
         });
         return;
       }
 
       // Natural language → Full Auto
       addLog({ type: "system", text: `Interpreting as Full Auto: "${line}"` });
-      const res = await callFullAuto(line, priceCap);
-      addLog({ type: "result", text: res.live ? "Result (LIVE)" : "Result (mock)", data: res });
+      const jobId = trackJob({ agentId: "otto-full-auto", input: { ask: line }, status: "running" });
+      const res = await callFullAuto(line, priceCap, signer);
+      patchJob(jobId, { status: "completed", result: res });
+      addLog({ type: "result", text: res.live ? "Result (LIVE)" : "Result (mock, no payment)", data: res });
     } catch (e: any) {
       addLog({ type: "error", text: e.message || String(e) });
     } finally {
@@ -240,8 +441,16 @@ export default function CommandCenter() {
                     owner ? "bg-emerald-500/15 text-emerald-400" : "bg-zinc-800 text-muted"
                   }`}
                 >
-                  {owner ? "OWNER" : "CONNECTED"} · {address?.slice(0, 6)}…{address?.slice(-4)}
+                  {owner ? "OPERATOR" : onBase ? "BASE" : "WRONG NETWORK"} · {address?.slice(0, 6)}…{address?.slice(-4)}
                 </span>
+                {!onBase && (
+                  <button
+                    onClick={() => switchChain({ chainId: base.id })}
+                    className="rounded-md border border-amber-500/40 px-2.5 py-1 text-amber-300 hover:bg-zinc-800"
+                  >
+                    Switch to Base
+                  </button>
+                )}
                 <button
                   onClick={() => disconnect()}
                   className="rounded-md border border-zinc-700 px-2.5 py-1 hover:bg-zinc-800"
@@ -251,10 +460,10 @@ export default function CommandCenter() {
               </>
             ) : (
               <button
-                onClick={() => connectors[0] && connect({ connector: connectors[0] })}
+                onClick={connectBase}
                 className="rounded-md bg-accent px-3 py-1.5 font-medium text-white hover:bg-accent/90"
               >
-                Connect Wallet
+                Connect wallet
               </button>
             )}
           </div>
@@ -310,7 +519,7 @@ export default function CommandCenter() {
                 {l.type === "result" && (
                   <div>
                     <div className="text-emerald-400">{l.text}</div>
-                    {l.data && (
+                    {l.data != null && (
                       <pre className="mt-1 max-h-64 overflow-auto rounded-lg bg-black/40 p-3 text-xs text-zinc-300">
                         {JSON.stringify(l.data, null, 2)}
                       </pre>
@@ -341,6 +550,94 @@ export default function CommandCenter() {
         </section>
 
         <aside className="flex w-full flex-col gap-4 md:w-80">
+          <div className="rounded-xl border border-zinc-800 bg-surface p-4">
+            <div className="mb-3 flex items-center gap-2 text-sm font-medium">
+              <Wallet size={16} className="text-accent2" />
+              Session
+            </div>
+            <div className="space-y-2 text-xs">
+              <div className="rounded-lg bg-black/30 p-2">
+                <div className="text-muted">Base · chain 8453</div>
+                {isConnected && address ? (
+                  <>
+                    <div className="mt-1 break-all font-mono text-[11px] text-zinc-200">{address}</div>
+                    <div className="mt-1 text-accent2">{fmtBal(baseBal)}</div>
+                  </>
+                ) : (
+                  <button onClick={connectBase} className="mt-2 w-full rounded-md bg-accent px-3 py-2 text-sm font-medium text-white">
+                    Connect wallet
+                  </button>
+                )}
+              </div>
+              <div className="rounded-lg bg-black/30 p-2">
+                <div className="text-muted">Solana · mainnet-beta</div>
+                {solana.address ? (
+                  <>
+                    <div className="mt-1 break-all font-mono text-[11px] text-zinc-200">{solana.address}</div>
+                    <div className="mt-1 text-accent2">{fmtBal(solBal)}</div>
+                    <button onClick={() => solana.disconnect()} className="mt-2 text-muted underline">
+                      Disconnect
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    onClick={() =>
+                      solana.connect().catch((e: unknown) =>
+                        addLog({ type: "error", text: e instanceof Error ? e.message : String(e) })
+                      )
+                    }
+                    className="mt-2 w-full rounded-md border border-zinc-700 px-3 py-2 text-sm hover:bg-zinc-800"
+                  >
+                    Connect wallet
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-zinc-800 bg-surface p-4">
+            <div className="mb-1 text-sm font-medium">Payout destinations</div>
+            <p className="mb-3 text-[11px] leading-4 text-muted">Receive-only. Not connected. These addresses cannot sign or send.</p>
+            <div className="space-y-2 text-xs">
+              <div>
+                <div className="text-muted">Base</div>
+                <div className="break-all font-mono text-[11px]">{DEFAULT_ADDRESSES.base}</div>
+                <div>{fmtBal(payoutBal?.base)}</div>
+              </div>
+              <div>
+                <div className="text-muted">Solana</div>
+                <div className="break-all font-mono text-[11px]">{DEFAULT_ADDRESSES.solana}</div>
+                <div>{fmtBal(payoutBal?.solana)}</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-zinc-800 bg-surface p-4">
+            <div className="mb-3 flex items-center gap-2 text-sm font-medium">
+              <Activity size={16} className="text-accent2" />
+              Agent jobs
+            </div>
+            {jobs.length === 0 ? (
+              <p className="text-xs text-muted">Jobs record the chain and the connected signer. None yet.</p>
+            ) : (
+              <ul className="space-y-2 text-[11px]">
+                {jobs.slice(0, 6).map((job) => (
+                  <li key={job.id} className="rounded bg-black/30 px-2 py-1.5">
+                    <div className="flex justify-between gap-2">
+                      <span>{job.agentId}</span>
+                      <span className={job.status === "failed" ? "text-red-400" : "text-emerald-400"}>{job.status}</span>
+                    </div>
+                    <div className="text-muted">
+                      {job.chain}
+                      {job.walletAddress ? ` · ${job.walletAddress.slice(0, 4)}…${job.walletAddress.slice(-4)}` : " · no signer"}
+                      {job.txHash ? ` · ${job.txHash}` : ""}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           <div className="rounded-xl border border-cyan-300/20 bg-gradient-to-br from-cyan-300/[.08] via-violet-500/[.06] to-transparent p-4 shadow-lg shadow-cyan-950/20">
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-sm font-semibold text-white"><Coins size={16} className="text-cyan-300" /> Micropayment rail</div>
@@ -458,9 +755,11 @@ export default function CommandCenter() {
 
           <div className="rounded-xl border border-dashed border-zinc-700 p-4 text-center text-xs text-muted">
             <Bot size={18} className="mx-auto mb-2 opacity-60" />
-            Owner locked
+            Operator allowlist
             <br />
             <span className="font-mono text-[10px]">{OWNER_ADDRESS}</span>
+            <p className="mt-2 text-[10px] leading-4">Privilege check only. Not your session wallet and not a payout address.</p>
+            <p className="mt-1 text-[10px]">Crawl hosts: {allowedHosts.length ? allowedHosts.join(", ") : "none configured"}</p>
           </div>
         </aside>
       </main>
