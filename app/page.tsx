@@ -13,6 +13,7 @@ import { REVENUE_SERVICE_CATALOG } from "@/lib/revenue-service-catalog";
 import { useSolanaWallet } from "@/lib/solana-wallet";
 import { Terminal, Zap, Bot, Users, Crosshair, Brain, ShieldCheck, Coins, Activity, Wallet } from "lucide-react";
 import SignalConstellation from "./components/signal-constellation";
+import AgentMatrix from "./components/agent-matrix";
 
 type LogEntry = {
   id: string;
@@ -502,6 +503,8 @@ export default function CommandCenter() {
           </div>
         </div>
       </section>
+
+      <AgentMatrix />
 
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 p-4 md:flex-row">
         <section className="flex flex-1 flex-col rounded-xl border border-zinc-800 bg-surface">
