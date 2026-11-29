@@ -1,7 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { Activity, BookOpen, CheckCircle2, CircleDot, GitBranch, Radar, ShieldCheck } from "lucide-react";
+
+const AgentGalaxy3D = dynamic(() => import("./agent-galaxy-3d"), { ssr: false, loading: () => <div className="h-[310px] animate-pulse rounded-xl border border-emerald-300/15 bg-[#020705]" /> });
 
 const agents = [
   { id: "spider", name: "SPIDER", role: "Opportunity discovery", status: "ACTIVE", color: "cyan" },
@@ -10,11 +13,17 @@ const agents = [
   { id: "solana", name: "SOLANA MONITOR", role: "Read-only chain signals", status: "READ-ONLY", color: "violet" },
   { id: "memory", name: "MEMORY", role: "Knowledge indexing", status: "STANDBY", color: "amber" },
   { id: "risk", name: "RISK", role: "Policy and approval gates", status: "GUARD", color: "emerald" },
+  { id: "approval", name: "APPROVAL", role: "Human approval queue", status: "GATED", color: "amber" },
+  { id: "audit", name: "AUDIT", role: "Append-only evidence trail", status: "READY", color: "cyan" },
 ] as const;
 
 const vaultFolders = [
   ["Agents", ["SpiderAgent.md", "ResearchAgent.md", "BaseMonitor.md", "SolanaMonitor.md", "MemoryAgent.md", "RiskAgent.md"]],
   ["Jobs", ["inbox.md", "active.md", "completed.md"]],
+  ["Proofs", ["submitted.md", "verified.md", "rejected.md"]],
+  ["Knowledge", ["index.md", "graph.md"]],
+  ["Research", ["sources.md", "findings.md"]],
+  ["Community", ["members.md", "contributions.md"]],
   ["Opportunities", ["github-issues.md", "bug-bounties.md", "hackathons.md"]],
   ["Audit", ["approvals.md", "evidence-index.md", "event-log.md"]],
   ["RevenueReports", ["settled-only.md", "monthly-summary.md"]],
@@ -54,6 +63,8 @@ export default function AgentMatrix() {
         </div>
 
         {activeTab === "swarm" && (
+          <>
+          <div className="mb-3"><AgentGalaxy3D /></div>
           <div className="grid gap-3 md:grid-cols-[1.4fr_.8fr]">
             <div className="relative overflow-hidden rounded-xl border border-emerald-300/15 bg-[#050d0a] p-4">
               <div className="pointer-events-none absolute inset-0 opacity-30" style={{backgroundImage:"linear-gradient(rgba(0,255,102,.08) 1px, transparent 1px),linear-gradient(90deg,rgba(0,255,102,.08) 1px,transparent 1px)",backgroundSize:"28px 28px"}}/>
@@ -67,7 +78,7 @@ export default function AgentMatrix() {
                   </div>
                 ))}
               </div>
-              <div className="relative mt-3 flex items-center justify-between border-t border-emerald-300/10 pt-3 text-[10px] text-zinc-500"><span>{totalNodes} agent roles mapped</span><span className="text-amber-300">Telemetry integration pending</span></div>
+              <div className="relative mt-3 flex items-center justify-between border-t border-emerald-300/10 pt-3 text-[10px] text-zinc-500"><span>{totalNodes + 2} agent roles mapped</span><span className="text-amber-300">Telemetry integration pending</span></div>
             </div>
             <div className="rounded-xl border border-white/10 bg-black/30 p-4">
               <div className="mb-3 flex items-center gap-2 text-xs font-semibold text-zinc-200"><Radar size={14} className="text-cyan-300"/> Opportunity radar</div>
@@ -79,6 +90,7 @@ export default function AgentMatrix() {
               ].map(([title, detail]) => <div key={title} className="mb-2 rounded-lg border border-white/5 bg-white/[.025] p-2"><div className="text-[11px] font-medium text-emerald-100">{title}</div><div className="mt-1 text-[10px] leading-4 text-zinc-500">{detail}</div></div>)}
             </div>
           </div>
+          </>
         )}
 
         {activeTab === "vault" && (
