@@ -3,7 +3,6 @@
 import { Canvas } from "@react-three/fiber";
 import { Line, OrbitControls, Stars } from "@react-three/drei";
 import { useMemo } from "react";
-import * as THREE from "three";
 
 const nodes = [
   { id: "spider", label: "SPIDER", position: [-2.4, 0.6, 0] as [number, number, number], color: "#00ff66" },
@@ -18,7 +17,7 @@ const nodes = [
 
 const edges = [["spider","research"],["research","risk"],["risk","approval"],["approval","audit"],["audit","vault"],["base","risk"],["solana","risk"]] as const;
 
-function AgentOrb({ position, color, label }: { position: [number,number,number]; color: string; label: string }) {
+function AgentOrb({ position, color }: { position: [number,number,number]; color: string }) {
   return (
     <group position={position}>
       <mesh>
@@ -45,7 +44,7 @@ function Galaxy() {
     <>
       <ambientLight intensity={0.55} />
       <Stars radius={45} depth={35} count={1400} factor={2.5} saturation={0.2} fade speed={0.35} />
-      {nodes.map(node => <AgentOrb key={node.id} position={[...node.position]} color={node.color} label={node.label} />)}
+      {nodes.map(node => <AgentOrb key={node.id} position={[...node.position]} color={node.color} />)}
       {links.map((points, index) => <Line key={index} points={points} color="#00ff66" transparent opacity={0.5} lineWidth={1} />)}
       <OrbitControls enablePan={false} minDistance={4} maxDistance={11} autoRotate autoRotateSpeed={0.35} />
     </>
