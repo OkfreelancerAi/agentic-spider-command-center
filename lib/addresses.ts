@@ -2,8 +2,8 @@
  * Public payout destinations. These are receive-only identifiers.
  * They are never treated as a connected wallet and this module holds no keys.
  */
-const FALLBACK_EVM = "0x34AcF08d68D85644bf322B7167151F8422f1BafC";
-const FALLBACK_SOL = "2jAMeJZH1UeNSgdzdhHgYwAm6286aRqxMCdx52DBw7xo";
+const FALLBACK_EVM = "0x1FcEd4cdd432F6EC61249D94B959e0E74FE5577a";
+const FALLBACK_SOL = "CG9DVW1yaBd6BeMjcJAzyTgCaY2nvp7oynW711BQUZoz";
 
 export const DEFAULT_ADDRESSES = {
   base: process.env.NEXT_PUBLIC_DEFAULT_EVM_ADDRESS || FALLBACK_EVM,
