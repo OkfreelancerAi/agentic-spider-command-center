@@ -78,7 +78,7 @@ export default function AgentMatrix() {
                   </div>
                 ))}
               </div>
-              <div className="relative mt-3 flex items-center justify-between border-t border-emerald-300/10 pt-3 text-[10px] text-zinc-500"><span>{totalNodes + 2} agent roles mapped</span><span className="text-amber-300">Telemetry integration pending</span></div>
+              <div className="relative mt-3 flex items-center justify-between border-t border-emerald-300/10 pt-3 text-[10px] text-zinc-500"><span>{totalNodes} agent roles mapped</span><span className="text-amber-300">Telemetry integration pending</span></div>
             </div>
             <div className="rounded-xl border border-white/10 bg-black/30 p-4">
               <div className="mb-3 flex items-center gap-2 text-xs font-semibold text-zinc-200"><Radar size={14} className="text-cyan-300"/> Opportunity radar</div>
