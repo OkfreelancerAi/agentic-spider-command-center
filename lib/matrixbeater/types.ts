@@ -100,8 +100,10 @@ export function deriveAgentHealth(input: {
   if (!databaseConnected || !queueConnected) return "unhealthy";
   if (expectedWorkers > 0 && onlineWorkers === 0) return "unhealthy";
 
-  const discoveryStale = !lastDiscoveryAt || now - Date.parse(lastDiscoveryAt) > staleAfterMs;
-  const validationStale = !lastValidationAt || now - Date.parse(lastValidationAt) > staleAfterMs;
+  const discoveryTime = lastDiscoveryAt ? Date.parse(lastDiscoveryAt) : Number.NaN;
+  const validationTime = lastValidationAt ? Date.parse(lastValidationAt) : Number.NaN;
+  const discoveryStale = !Number.isFinite(discoveryTime) || now - discoveryTime > staleAfterMs;
+  const validationStale = !Number.isFinite(validationTime) || now - validationTime > staleAfterMs;
   if (onlineWorkers < expectedWorkers || discoveryStale || validationStale) return "degraded";
   return "healthy";
 }
