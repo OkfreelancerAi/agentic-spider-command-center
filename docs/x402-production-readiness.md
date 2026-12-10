@@ -45,7 +45,7 @@ The current `/api/x402/agent-job` accepts a free-form `ask`. That is a technical
    - Alert on facilitator failures, receipt mismatches, replay conflicts, queue age, worker timeouts, and settlement/ledger divergence.
 
 5. **Financial truth**
-   - Report gross settled USDC, refunds, facilitator/network costs, worker/API costs, and net revenue separately.
+   - Report gross settled USDC, refunds, facilitator/network costs, worker/API costs, and net revenue separately. Migration `0004_x402_profitability_ledger.sql` adds evidence-linked cost rows and the `x402_job_profitability` view; only completed jobs with verified receipt and recorded cost evidence appear.
    - Count revenue only after a successful Base receipt is independently verified and matched to the ledger.
    - Keep testnet, mocks, simulations, pending authorizations, and unconfirmed settlements out of production revenue.
    - Publish a read-only receipt page linking transaction hashes to BaseScan and showing amount, timestamp, status, and job ID without exposing customer secrets.
@@ -81,3 +81,6 @@ The x402 branch adds a challenge, facilitator calls, Base receipt inspection, a 
 - Invoke `POST /api/x402/dispatch` on a trusted scheduler with `Authorization: Bearer <X402_DISPATCH_TOKEN>`. The endpoint processes at most one queued job per call.
 - Do not expose the dispatcher token to browser code. Do not configure a public scheduler until rate limits and operational alerts are active.
 - Worker contract: accept `Idempotency-Key`, durably persist the key before side effects, return the same stored result for duplicates, and provide an authenticated status lookup for unknown outcomes. This repo cannot prove a third-party worker honors that contract.
+
+## Cost evidence and profit calculation
+Migration `0004_x402_profitability_ledger.sql` adds `x402_job_costs` and `x402_job_profitability`. Cost rows must include a source and reference; non-USDC costs must be converted to USDC atomic units with a documented rate/source in `conversion_note`. The view reports gross, recorded cost, and net USDC-equivalent amounts only for completed jobs with verified settlement receipts. A positive view value is not independently audited profit until every material cost category is entered and its evidence checked.
