@@ -51,31 +51,33 @@ async function facilitator(path: "verify" | "settle", paymentPayload: PaymentPay
   return result;
 }
 
-function readPaymentHeader(request: Request): PaymentPayload {
+function readPaymentHeader(request: Request, req: PaymentRequirement): PaymentPayload {
   const encoded = request.headers.get("PAYMENT-SIGNATURE") || request.headers.get("X-PAYMENT");
   if (!encoded) throw new Error("PAYMENT_SIGNATURE_REQUIRED");
   let value: unknown;
   try { value = JSON.parse(Buffer.from(encoded, "base64").toString("utf8")); }
   catch { throw new Error("INVALID_PAYMENT_SIGNATURE_HEADER"); }
   if (!value || typeof value !== "object") throw new Error("INVALID_PAYMENT_PAYLOAD");
-  return validatePaymentEnvelope(value as PaymentPayload);
+  return validatePaymentEnvelope(value as PaymentPayload, req);
 }
 
-export function validatePaymentEnvelope(p: PaymentPayload) {
+export function validatePaymentEnvelope(p: PaymentPayload, req: PaymentRequirement) {
   if (p.x402Version !== 2 || p.accepted?.scheme !== "exact" || p.accepted?.network !== NETWORK || !p.payload) {
     throw new Error("PAYMENT_NETWORK_OR_SCHEME_MISMATCH");
   }
+  if (!same(p.accepted.asset, req.asset) || !same(p.accepted.payTo, req.payTo) || p.accepted.amount !== req.amount) throw new Error("PAYMENT_REQUIREMENTS_MISMATCH");
+  if (p.accepted.extra?.assetTransferMethod !== "eip3009" || p.accepted.extra?.paymentFlow !== "upfront") throw new Error("UNSUPPORTED_PAYMENT_FLOW");
   return p;
 }
 export function validateAuthorization(payment: PaymentPayload, req: PaymentRequirement) {
   const auth = payment.payload?.authorization as Record<string, unknown> | undefined;
   if (!auth || typeof auth !== "object") throw new Error("PAYMENT_AUTHORIZATION_MISSING");
   if (typeof auth.to !== "string" || !same(auth.to, req.payTo)) throw new Error("PAYMENT_RECIPIENT_MISMATCH");
-  if (typeof auth.value !== "string" || !/^\\d+$/.test(auth.value) || BigInt(auth.value) !== BigInt(req.amount)) throw new Error("PAYMENT_AMOUNT_MISMATCH");
-  if (typeof auth.validBefore !== "string" || !/^\\d+$/.test(auth.validBefore) || Number(auth.validBefore) <= Math.floor(Date.now() / 1000)) {
+  if (typeof auth.value !== "string" || !/^\d+$/.test(auth.value) || BigInt(auth.value) !== BigInt(req.amount)) throw new Error("PAYMENT_AMOUNT_MISMATCH");
+  if (typeof auth.validBefore !== "string" || !/^\d+$/.test(auth.validBefore) || Number(auth.validBefore) <= Math.floor(Date.now() / 1000)) {
     throw new Error("PAYMENT_AUTHORIZATION_EXPIRED");
   }
-  if (auth.validAfter !== undefined && (!/^\\d+$/.test(String(auth.validAfter)) || Number(auth.validAfter) > Math.floor(Date.now() / 1000))) {
+  if (auth.validAfter !== undefined && (!/^\d+$/.test(String(auth.validAfter)) || Number(auth.validAfter) > Math.floor(Date.now() / 1000))) {
     throw new Error("PAYMENT_AUTHORIZATION_NOT_YET_VALID");
   }
   if (typeof auth.from !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(auth.from)) throw new Error("PAYMENT_PAYER_INVALID");
@@ -117,7 +119,8 @@ export async function settleAndExecute(request: Request, args: {
 }) {
   if (!/^[A-Za-z0-9._:-]{16,200}$/.test(args.idempotencyKey)) throw new Error("INVALID_IDEMPOTENCY_KEY");
   const paymentRequirements = buildBaseRequirement(args);
-  const paymentPayload = readPaymentHeader(request);
+  const paymentPayload = readPaymentHeader(request, paymentRequirements);
+  const auth = validateAuthorization(paymentPayload, paymentRequirements);
   const requestHash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(args.job)));
   const hash = Buffer.from(requestHash).toString("hex");
   const existing = await sql`SELECT id, status, transaction_hash, execution_result FROM x402_payments WHERE idempotency_key = ${args.idempotencyKey} LIMIT 1`;
@@ -134,7 +137,8 @@ export async function settleAndExecute(request: Request, args: {
   if (settled.success !== true) throw new Error("FACILITATOR_SETTLEMENT_NOT_SUCCESSFUL");
   const txHash = String(settled.transaction || settled.txHash || "");
   if (!txHash) throw new Error("FACILITATOR_SETTLEMENT_TX_MISSING");
-  const payer = typeof settled.payer === "string" ? settled.payer : undefined;
+  const payer = typeof settled.payer === "string" ? settled.payer : auth.from;
+  if (!same(payer, auth.from)) throw new Error("FACILITATOR_PAYER_MISMATCH");
   const receipt = await verifyBaseReceipt(txHash, paymentRequirements, payer);
 
   const payment = await sql.begin(async (tx) => {
