@@ -66,6 +66,22 @@ function readPaymentHeader(request: Request): PaymentPayload {
   return p;
 }
 
+function validateAuthorization(payment: PaymentPayload, req: PaymentRequirement) {
+  const auth = payment.payload?.authorization as Record<string, unknown> | undefined;
+  if (!auth || typeof auth !== "object") throw new Error("PAYMENT_AUTHORIZATION_MISSING");
+  if (typeof auth.to !== "string" || !same(auth.to, req.payTo)) throw new Error("PAYMENT_RECIPIENT_MISMATCH");
+  if (typeof auth.value !== "string" || BigInt(auth.value) !== BigInt(req.maxAmountRequired)) throw new Error("PAYMENT_AMOUNT_MISMATCH");
+  if (typeof auth.validBefore !== "string" || !/^\\d+$/.test(auth.validBefore) || Number(auth.validBefore) <= Math.floor(Date.now() / 1000)) {
+    throw new Error("PAYMENT_AUTHORIZATION_EXPIRED");
+  }
+  if (auth.validAfter !== undefined && (!/^\\d+$/.test(String(auth.validAfter)) || Number(auth.validAfter) > Math.floor(Date.now() / 1000))) {
+    throw new Error("PAYMENT_AUTHORIZATION_NOT_YET_VALID");
+  }
+  if (typeof auth.from !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(auth.from)) throw new Error("PAYMENT_PAYER_INVALID");
+  if (typeof auth.nonce !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(auth.nonce)) throw new Error("PAYMENT_NONCE_INVALID");
+  return auth.from;
+}
+
 async function verifyBaseReceipt(txHash: string, req: PaymentRequirement, payer?: string) {
   if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) throw new Error("INVALID_SETTLEMENT_TX_HASH");
   const receipt = await rpc.getTransactionReceipt({ hash: txHash as Hex });
