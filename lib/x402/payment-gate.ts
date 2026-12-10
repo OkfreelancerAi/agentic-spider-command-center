@@ -27,7 +27,7 @@ function address(value: string, label: string): `0x${string}` {
 }
 function same(a: string, b: string) { return a.toLowerCase() === b.toLowerCase(); }
 
-export function buildBaseRequirement(args: { amountAtomic: string; resource: string; description: string }): PaymentRequirement {
+export function buildBaseRequirement(args: { amountAtomic: string }): PaymentRequirement {
   const payTo = address(required("X402_PAY_TO_BASE"), "PAY_TO");
   if (!/^\d+$/.test(args.amountAtomic) || BigInt(args.amountAtomic) <= 0n) throw new Error("INVALID_AMOUNT");
   return {
@@ -65,6 +65,8 @@ export function validatePaymentEnvelope(p: PaymentPayload, req: PaymentRequireme
   if (p.x402Version !== 2 || p.accepted?.scheme !== "exact" || p.accepted?.network !== NETWORK || !p.payload) {
     throw new Error("PAYMENT_NETWORK_OR_SCHEME_MISMATCH");
   }
+  if (!same(p.accepted.asset, req.asset) || !same(p.accepted.payTo, req.payTo) || p.accepted.amount !== req.amount) throw new Error("PAYMENT_REQUIREMENTS_MISMATCH");
+  if (p.accepted.extra?.assetTransferMethod !== "eip3009" || p.accepted.extra?.paymentFlow !== "upfront") throw new Error("UNSUPPORTED_PAYMENT_FLOW");
   if (!same(p.accepted.asset, req.asset) || !same(p.accepted.payTo, req.payTo) || p.accepted.amount !== req.amount) throw new Error("PAYMENT_REQUIREMENTS_MISMATCH");
   if (p.accepted.extra?.assetTransferMethod !== "eip3009" || p.accepted.extra?.paymentFlow !== "upfront") throw new Error("UNSUPPORTED_PAYMENT_FLOW");
   return p;
@@ -136,10 +138,11 @@ export async function settleAndExecute(request: Request, args: {
   }
 
   const verified = await facilitator("verify", paymentPayload, paymentRequirements);
-  if (verified.isValid !== true) throw new Error("FACILITATOR_VERIFY_NOT_VALID");
+  if (verified.isValid !== true || (typeof verified.payer === "string" && !same(verified.payer, auth.from))) throw new Error("FACILITATOR_VERIFY_NOT_VALID");
   const settled = await facilitator("settle", paymentPayload, paymentRequirements);
   if (settled.success !== true) throw new Error("FACILITATOR_SETTLEMENT_NOT_SUCCESSFUL");
-  const txHash = String(settled.transaction || settled.txHash || "");
+  if (settled.network !== NETWORK) throw new Error("FACILITATOR_NETWORK_MISMATCH");
+  const txHash = String(settled.transaction || "");
   if (!txHash) throw new Error("FACILITATOR_SETTLEMENT_TX_MISSING");
   const payer = typeof settled.payer === "string" ? settled.payer : auth.from;
   if (!same(payer, auth.from)) throw new Error("FACILITATOR_PAYER_MISMATCH");
@@ -149,9 +152,9 @@ export async function settleAndExecute(request: Request, args: {
     const inserted = await tx`
       INSERT INTO x402_payments
       (idempotency_key, request_hash, network, chain_id, asset_address, recipient_address, amount_atomic,
-       payer_address, facilitator_payment_id, transaction_hash, block_number, status, facilitator_result, receipt_verified_at)
+       payer_address, authorization_nonce, facilitator_payment_id, transaction_hash, block_number, status, facilitator_result, receipt_verified_at)
       VALUES (${args.idempotencyKey}, ${hash}, ${NETWORK}, 8453, ${USDC_BASE}, ${paymentRequirements.payTo},
-       ${args.amountAtomic}, ${receipt.payer}, ${String(settled.paymentId || txHash)}, ${txHash},
+       ${args.amountAtomic}, ${receipt.payer}, ${auth.nonce}, ${String(settled.paymentId || txHash)}, ${txHash},
        ${receipt.blockNumber}, 'settled', ${JSON.stringify({ verified, settled })}::jsonb, now())
       ON CONFLICT DO NOTHING RETURNING id
     `;
