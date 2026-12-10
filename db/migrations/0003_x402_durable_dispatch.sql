@@ -2,6 +2,7 @@ BEGIN;
 
 -- Durable dispatch metadata. Expired running jobs are marked UNKNOWN, never blindly re-run.
 ALTER TABLE x402_agent_jobs
+  ADD COLUMN IF NOT EXISTS job_payload JSONB NOT NULL DEFAULT '{}'::jsonb,
   ADD COLUMN IF NOT EXISTS attempt_count INTEGER NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS lease_owner TEXT,
   ADD COLUMN IF NOT EXISTS lease_expires_at TIMESTAMPTZ,
