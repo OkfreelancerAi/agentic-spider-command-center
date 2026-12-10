@@ -127,13 +127,25 @@ export async function settleAndExecute(request: Request, args: {
   const auth = validateAuthorization(paymentPayload, paymentRequirements);
   const requestHash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(args.job)));
   const hash = Buffer.from(requestHash).toString("hex");
-  const existing = await sql`SELECT id, request_hash, status, transaction_hash, execution_result FROM x402_payments WHERE idempotency_key = ${args.idempotencyKey} LIMIT 1`;
-  if (existing.length) {
+  // Reserve the idempotency key and EIP-3009 nonce BEFORE contacting the facilitator.
+  // Concurrent retries therefore converge on one durable reservation and one settlement attempt.
+  const reservation = await sql`
+    INSERT INTO x402_payments
+      (idempotency_key, request_hash, network, chain_id, asset_address, recipient_address,
+       amount_atomic, payer_address, authorization_nonce, status)
+    VALUES
+      (${args.idempotencyKey}, ${hash}, ${NETWORK}, 8453, ${USDC_BASE}, ${paymentRequirements.payTo},
+       ${args.amountAtomic}, ${auth.from}, ${auth.nonce}, 'pending')
+    ON CONFLICT DO NOTHING RETURNING id
+  `;
+  if (!reservation.length) {
+    const existing = await sql`SELECT id, request_hash, status, transaction_hash, execution_result FROM x402_payments WHERE idempotency_key = ${args.idempotencyKey} LIMIT 1`;
+    if (!existing.length) throw new Error("PAYMENT_NONCE_ALREADY_RESERVED");
     const row = existing[0];
     if (row.request_hash !== hash) throw new Error("IDEMPOTENCY_KEY_PAYLOAD_CONFLICT");
-    // A replay returns the durable job state; it never re-dispatches the worker.
     return { paymentId: row.id, transactionHash: row.transaction_hash, result: row.execution_result, status: row.status, receipt: null, replay: true };
   }
+  const paymentId = reservation[0].id;
 
   const verified = await facilitator("verify", paymentPayload, paymentRequirements);
   if (verified.isValid !== true || (typeof verified.payer === "string" && !same(verified.payer, auth.from))) throw new Error("FACILITATOR_VERIFY_NOT_VALID");
@@ -147,22 +159,21 @@ export async function settleAndExecute(request: Request, args: {
   const receipt = await verifyBaseReceipt(txHash, paymentRequirements, payer);
 
   const payment = await sql.begin(async (tx) => {
-    const inserted = await tx`
-      INSERT INTO x402_payments
-      (idempotency_key, request_hash, network, chain_id, asset_address, recipient_address, amount_atomic,
-       payer_address, authorization_nonce, facilitator_payment_id, transaction_hash, block_number, status, facilitator_result, receipt_verified_at)
-      VALUES (${args.idempotencyKey}, ${hash}, ${NETWORK}, 8453, ${USDC_BASE}, ${paymentRequirements.payTo},
-       ${args.amountAtomic}, ${receipt.payer}, ${auth.nonce}, ${String(settled.paymentId || txHash)}, ${txHash},
-       ${receipt.blockNumber}, 'settled', ${JSON.stringify({ verified, settled })}::jsonb, now())
-      ON CONFLICT DO NOTHING RETURNING id
+    const updated = await tx`
+      UPDATE x402_payments SET payer_address=${receipt.payer},
+        facilitator_payment_id=${String(settled.paymentId || txHash)},
+        transaction_hash=${txHash}, block_number=${receipt.blockNumber},
+        status='settled', facilitator_result=${JSON.stringify({ verified, settled })}::jsonb,
+        receipt_verified_at=now(), updated_at=now()
+      WHERE id=${paymentId} AND status='pending'
+      RETURNING id
     `;
-    if (!inserted.length) throw new Error("DUPLICATE_PAYMENT_OR_SETTLEMENT");
-    const id = inserted[0].id;
+    if (!updated.length) throw new Error("PAYMENT_RESERVATION_STATE_CONFLICT");
     await tx`INSERT INTO x402_payment_events(payment_id,event_type,event_key,details)
-      VALUES (${id}, 'settled', ${`base:8453:${txHash}`}, ${JSON.stringify(receipt)}::jsonb)`;
+      VALUES (${paymentId}, 'settled', ${`base:8453:${txHash}`}, ${JSON.stringify(receipt)}::jsonb)`;
     await tx`INSERT INTO x402_agent_jobs(payment_id,idempotency_key,status,job_payload)
-      VALUES (${id}, ${args.idempotencyKey}, 'queued', ${JSON.stringify(args.job)}::jsonb)`;
-    return id;
+      VALUES (${paymentId}, ${args.idempotencyKey}, 'queued', ${JSON.stringify(args.job)}::jsonb)`;
+    return paymentId;
   });
 
   // Settlement and queued job are committed atomically above. A separate authenticated
