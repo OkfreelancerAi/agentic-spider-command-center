@@ -11,10 +11,10 @@ const rpc = createPublicClient({ chain: base, transport: http(process.env.BASE_R
 
 export type PaymentRequirement = {
   scheme: "exact"; network: typeof NETWORK; asset: string; payTo: string;
-  maxAmountRequired: string; resource: string; description: string; mimeType: string;
+  amount: string; maxTimeoutSeconds: number; extra?: Record<string, unknown>;
   maxTimeoutSeconds: number; extra?: Record<string, unknown>;
 };
-export type PaymentPayload = { x402Version: number; scheme: string; network: string; payload: Record<string, unknown> };
+export type PaymentPayload = { x402Version: number; resource?: { url?: string; description?: string; mimeType?: string }; accepted: { scheme: string; network: string; asset: string; amount: string; payTo: string; maxTimeoutSeconds?: number; extra?: Record<string, unknown> }; payload: Record<string, unknown> };
 
 function required(name: string): string {
   const value = process.env[name]?.trim();
@@ -32,9 +32,8 @@ export function buildBaseRequirement(args: { amountAtomic: string; resource: str
   if (!/^\d+$/.test(args.amountAtomic) || BigInt(args.amountAtomic) <= 0n) throw new Error("INVALID_AMOUNT");
   return {
     scheme: "exact", network: NETWORK, asset: USDC_BASE, payTo,
-    maxAmountRequired: args.amountAtomic, resource: args.resource,
-    description: args.description, mimeType: "application/json",
-    maxTimeoutSeconds: 300, extra: { name: "USD Coin", version: "2" },
+    amount: args.amountAtomic, maxTimeoutSeconds: 300,
+    extra: { name: "USD Coin", version: "2", assetTransferMethod: "eip3009", paymentFlow: "upfront" },
   };
 }
 
@@ -63,7 +62,7 @@ function readPaymentHeader(request: Request): PaymentPayload {
 }
 
 export function validatePaymentEnvelope(p: PaymentPayload) {
-  if (p.x402Version !== 2 || p.scheme !== "exact" || p.network !== NETWORK || !p.payload) {
+  if (p.x402Version !== 2 || p.accepted?.scheme !== "exact" || p.accepted?.network !== NETWORK || !p.payload) {
     throw new Error("PAYMENT_NETWORK_OR_SCHEME_MISMATCH");
   }
   return p;
@@ -72,7 +71,7 @@ export function validateAuthorization(payment: PaymentPayload, req: PaymentRequi
   const auth = payment.payload?.authorization as Record<string, unknown> | undefined;
   if (!auth || typeof auth !== "object") throw new Error("PAYMENT_AUTHORIZATION_MISSING");
   if (typeof auth.to !== "string" || !same(auth.to, req.payTo)) throw new Error("PAYMENT_RECIPIENT_MISMATCH");
-  if (typeof auth.value !== "string" || !/^\\d+$/.test(auth.value) || BigInt(auth.value) !== BigInt(req.maxAmountRequired)) throw new Error("PAYMENT_AMOUNT_MISMATCH");
+  if (typeof auth.value !== "string" || !/^\\d+$/.test(auth.value) || BigInt(auth.value) !== BigInt(req.amount)) throw new Error("PAYMENT_AMOUNT_MISMATCH");
   if (typeof auth.validBefore !== "string" || !/^\\d+$/.test(auth.validBefore) || Number(auth.validBefore) <= Math.floor(Date.now() / 1000)) {
     throw new Error("PAYMENT_AUTHORIZATION_EXPIRED");
   }
@@ -84,7 +83,7 @@ export function validateAuthorization(payment: PaymentPayload, req: PaymentRequi
   return auth.from;
 }
 
-export function assertMatchingBaseTransfer(\n  transfers: Array<{ token: string; from: string; to: string; value: string }>,\n  req: PaymentRequirement,\n  payer?: string\n) {\n  const matches = transfers.filter((t) =>\n    same(t.token, req.asset) && same(t.to, req.payTo) &&\n    /^\\d+$/.test(t.value) && t.value === req.maxAmountRequired &&\n    (!payer || same(t.from, payer))\n  );\n  if (matches.length !== 1) throw new Error('BASE_USDC_TRANSFER_MISMATCH');\n  return matches[0];\n}\nasync function verifyBaseReceipt(txHash: string, req: PaymentRequirement, payer?: string) {
+export function assertMatchingBaseTransfer(\n  transfers: Array<{ token: string; from: string; to: string; value: string }>,\n  req: PaymentRequirement,\n  payer?: string\n) {\n  const matches = transfers.filter((t) =>\n    same(t.token, req.asset) && same(t.to, req.payTo) &&\n    /^\\d+$/.test(t.value) && t.value === req.amount &&\n    (!payer || same(t.from, payer))\n  );\n  if (matches.length !== 1) throw new Error('BASE_USDC_TRANSFER_MISMATCH');\n  return matches[0];\n}\nasync function verifyBaseReceipt(txHash: string, req: PaymentRequirement, payer?: string) {
   if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) throw new Error("INVALID_SETTLEMENT_TX_HASH");
   const receipt = await rpc.getTransactionReceipt({ hash: txHash as Hex });
   if (receipt.status !== "success") throw new Error("BASE_TRANSACTION_FAILED");
@@ -106,7 +105,7 @@ export function assertMatchingBaseTransfer(\n  transfers: Array<{ token: string;
 
 export async function createChallenge(args: { amountAtomic: string; resource: string; description: string }) {
   const paymentRequirements = buildBaseRequirement(args);
-  return { x402Version: 2, accepts: [paymentRequirements], error: "PAYMENT_REQUIRED" };
+  return { x402Version: 2, resource: { url: args.resource, description: args.description, mimeType: "application/json" }, accepts: [paymentRequirements], error: "PAYMENT_REQUIRED" };
 }
 
 /**
