@@ -66,9 +66,7 @@ export function validatePaymentEnvelope(p: PaymentPayload, req: PaymentRequireme
     throw new Error("PAYMENT_NETWORK_OR_SCHEME_MISMATCH");
   }
   if (!same(p.accepted.asset, req.asset) || !same(p.accepted.payTo, req.payTo) || p.accepted.amount !== req.amount) throw new Error("PAYMENT_REQUIREMENTS_MISMATCH");
-  if (p.accepted.extra?.assetTransferMethod !== "eip3009" || p.accepted.extra?.paymentFlow !== "upfront") throw new Error("UNSUPPORTED_PAYMENT_FLOW");
-  if (!same(p.accepted.asset, req.asset) || !same(p.accepted.payTo, req.payTo) || p.accepted.amount !== req.amount) throw new Error("PAYMENT_REQUIREMENTS_MISMATCH");
-  if (p.accepted.extra?.assetTransferMethod !== "eip3009" || p.accepted.extra?.paymentFlow !== "upfront") throw new Error("UNSUPPORTED_PAYMENT_FLOW");
+
   return p;
 }
 export function validateAuthorization(payment: PaymentPayload, req: PaymentRequirement) {
@@ -84,7 +82,7 @@ export function validateAuthorization(payment: PaymentPayload, req: PaymentRequi
   }
   if (typeof auth.from !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(auth.from)) throw new Error("PAYMENT_PAYER_INVALID");
   if (typeof auth.nonce !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(auth.nonce)) throw new Error("PAYMENT_NONCE_INVALID");
-  return auth.from;
+  return { from: auth.from, nonce: auth.nonce };
 }
 
 export function assertMatchingBaseTransfer(transfers: Array<{ token: string; from: string; to: string; value: string }>, req: PaymentRequirement, payer?: string) {
@@ -129,7 +127,7 @@ export async function settleAndExecute(request: Request, args: {
   const auth = validateAuthorization(paymentPayload, paymentRequirements);
   const requestHash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(args.job)));
   const hash = Buffer.from(requestHash).toString("hex");
-  const existing = await sql`SELECT id, status, transaction_hash, execution_result FROM x402_payments WHERE idempotency_key = ${args.idempotencyKey} LIMIT 1`;
+  const existing = await sql`SELECT id, request_hash, status, transaction_hash, execution_result FROM x402_payments WHERE idempotency_key = ${args.idempotencyKey} LIMIT 1`;
   if (existing.length) {
     const row = existing[0];
     if (row.request_hash !== hash) throw new Error("IDEMPOTENCY_KEY_PAYLOAD_CONFLICT");
