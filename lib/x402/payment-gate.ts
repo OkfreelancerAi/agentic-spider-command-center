@@ -131,8 +131,8 @@ export async function settleAndExecute(request: Request, args: {
   if (existing.length) {
     const row = existing[0];
     if (row.request_hash !== hash) throw new Error("IDEMPOTENCY_KEY_PAYLOAD_CONFLICT");
-    if (row.status === "completed") return { paymentId: row.id, transactionHash: row.transaction_hash, result: row.execution_result, replay: true };
-    throw new Error("PAYMENT_OR_JOB_ALREADY_CLAIMED");
+    // A replay returns the durable job state; it never re-dispatches the worker.
+    return { paymentId: row.id, transactionHash: row.transaction_hash, result: row.execution_result, status: row.status, receipt: null, replay: true };
   }
 
   const verified = await facilitator("verify", paymentPayload, paymentRequirements);
@@ -165,30 +165,7 @@ export async function settleAndExecute(request: Request, args: {
     return id;
   });
 
-  // This line is intentionally after COMMIT. Missing worker configuration leaves a settled,
-  // queued job; it never runs the agent before the durable settlement record exists.
-  const workerUrl = required("X402_AGENT_WORKER_URL");
-  const workerToken = required("X402_AGENT_WORKER_TOKEN");
-  await sql`UPDATE x402_payments SET status='executing', execution_started_at=now(), updated_at=now() WHERE id=${payment} AND status='settled'`;
-  await sql`UPDATE x402_agent_jobs SET status='running', updated_at=now() WHERE payment_id=${payment} AND status='queued'`;
-  try {
-    const response = await fetch(workerUrl, {
-      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${workerToken}`, "Idempotency-Key": args.idempotencyKey },
-      body: JSON.stringify({ paymentId: payment, job: args.job, settlement: { txHash, ...receipt } }),
-      signal: AbortSignal.timeout(60_000), cache: "no-store",
-    });
-    if (!response.ok) throw new Error(`AGENT_WORKER_HTTP_${response.status}`);
-    const result = await response.json();
-    await sql.begin(async (tx) => {
-      await tx`UPDATE x402_agent_jobs SET status='completed', result=${JSON.stringify(result)}::jsonb, updated_at=now() WHERE payment_id=${payment}`;
-      await tx`UPDATE x402_payments SET status='completed', execution_result=${JSON.stringify(result)}::jsonb, execution_completed_at=now(), updated_at=now() WHERE id=${payment}`;
-    });
-    return { paymentId: payment, transactionHash: txHash, receipt, result, replay: false };
-  } catch (error) {
-    await sql.begin(async (tx) => {
-      await tx`UPDATE x402_agent_jobs SET status='failed', updated_at=now() WHERE payment_id=${payment}`;
-      await tx`UPDATE x402_payments SET status='failed', failure_code='AGENT_EXECUTION_FAILED', updated_at=now() WHERE id=${payment}`;
-    });
-    throw error;
-  }
+  // Settlement and queued job are committed atomically above. A separate authenticated
+  // dispatcher claims this durable outbox row; retries of this HTTP request never dispatch.
+  return { paymentId: payment, transactionHash: txHash, receipt, status: "queued", replay: false };
 }
