@@ -31,9 +31,10 @@ The current `/api/x402/agent-job` accepts a free-form `ask`. That is a technical
 
 3. **Exactly-once effect, not merely exactly-once HTTP**
    - Use a transactional outbox: commit the settled payment and a queued job together.
-   - A worker claims jobs with a database lease/atomic compare-and-set. Only the lease holder may dispatch.
+   - The payment route reserves the idempotency key and EIP-3009 nonce before facilitator settlement. The settled payment and serialized job payload are committed with one queued outbox row.
+   - The authenticated dispatcher claims queued jobs using a row lock with `SKIP LOCKED`, a lease owner, and an attempt counter. Only the lease holder may finalize the row.
    - The worker must store the idempotency key in its own durable store and return the original result for repeats. A network timeout is an *unknown outcome*, not proof that execution failed.
-   - Retry unknown outcomes with the same idempotency key. Never create a second billable job for a retry.
+   - The dispatcher marks network timeouts and ambiguous 5xx outcomes `unknown/reconciling`; it does not blindly retry them. A future worker status/reconciliation contract must prove whether the original effect committed before a retry is permitted.
    - Add dead-letter/reconciliation handling and an operator replay tool that cannot bypass settlement checks.
 
 4. **Abuse and operational controls**
@@ -73,3 +74,10 @@ Attach links or machine-readable artifacts for each release:
 ## Current implementation boundary
 
 The x402 branch adds a challenge, facilitator calls, Base receipt inspection, a PostgreSQL ledger, and an external worker call. The worker is not implemented by this repository, and its durable idempotency behavior is not proven here. The current synchronous worker call is not a substitute for the transactional-outbox/lease/reconciliation design above. Treat this branch as pre-production until the checklist is satisfied.
+
+## Dispatcher setup
+- Set `X402_DISPATCH_TOKEN` to a long random secret.
+- Set `X402_AGENT_WORKER_HOSTS` to a comma-separated allowlist of exact HTTPS worker hostnames.
+- Invoke `POST /api/x402/dispatch` on a trusted scheduler with `Authorization: Bearer <X402_DISPATCH_TOKEN>`. The endpoint processes at most one queued job per call.
+- Do not expose the dispatcher token to browser code. Do not configure a public scheduler until rate limits and operational alerts are active.
+- Worker contract: accept `Idempotency-Key`, durably persist the key before side effects, return the same stored result for duplicates, and provide an authenticated status lookup for unknown outcomes. This repo cannot prove a third-party worker honors that contract.
