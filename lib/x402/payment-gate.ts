@@ -83,7 +83,7 @@ export function validateAuthorization(payment: PaymentPayload, req: PaymentRequi
   return auth.from;
 }
 
-export function assertMatchingBaseTransfer(\n  transfers: Array<{ token: string; from: string; to: string; value: string }>,\n  req: PaymentRequirement,\n  payer?: string\n) {\n  const matches = transfers.filter((t) =>\n    same(t.token, req.asset) && same(t.to, req.payTo) &&\n    /^\\d+$/.test(t.value) && t.value === req.amount &&\n    (!payer || same(t.from, payer))\n  );\n  if (matches.length !== 1) throw new Error('BASE_USDC_TRANSFER_MISMATCH');\n  return matches[0];\n}\nasync function verifyBaseReceipt(txHash: string, req: PaymentRequirement, payer?: string) {
+async function verifyBaseReceipt(txHash: string, req: PaymentRequirement, payer?: string) {
   if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) throw new Error("INVALID_SETTLEMENT_TX_HASH");
   const receipt = await rpc.getTransactionReceipt({ hash: txHash as Hex });
   if (receipt.status !== "success") throw new Error("BASE_TRANSACTION_FAILED");
@@ -98,7 +98,7 @@ export function assertMatchingBaseTransfer(\n  transfers: Array<{ token: string;
       return [{ from: args.from, to: args.to, value: args.value.toString() }];
     } catch { return []; }
   });
-  const matches = transfers.filter((t) => same(t.to, req.payTo) && t.value === req.maxAmountRequired && (!payer || same(t.from, payer)));
+  const matches = transfers.filter((t) => same(t.to, req.payTo) && t.value === req.amount && (!payer || same(t.from, payer)));
   if (matches.length !== 1) throw new Error("BASE_USDC_TRANSFER_MISMATCH");
   return { blockNumber: receipt.blockNumber.toString(), payer: matches[0].from, recipient: matches[0].to, amountAtomic: matches[0].value };
 }
