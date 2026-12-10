@@ -66,11 +66,12 @@ export function validatePaymentEnvelope(p: PaymentPayload, req: PaymentRequireme
   }
   if (!same(p.accepted.asset, req.asset) || !same(p.accepted.payTo, req.payTo) || p.accepted.amount !== req.amount) throw new Error("PAYMENT_REQUIREMENTS_MISMATCH");
 
+  if (p.accepted.extra?.assetTransferMethod !== "eip3009" || p.accepted.extra?.paymentFlow !== "upfront") throw new Error("UNSUPPORTED_PAYMENT_FLOW");
   return p;
 }
 export function validateAuthorization(payment: PaymentPayload, req: PaymentRequirement) {
   const auth = payment.payload?.authorization as Record<string, unknown> | undefined;
-  if (!auth || typeof auth !== "object") throw new Error("PAYMENT_AUTHORIZATION_MISSING");
+  if (!auth || typeof auth !== "object" || typeof payment.payload.signature !== "string" || !payment.payload.signature) throw new Error("PAYMENT_AUTHORIZATION_MISSING");
   if (typeof auth.to !== "string" || !same(auth.to, req.payTo)) throw new Error("PAYMENT_RECIPIENT_MISMATCH");
   if (typeof auth.value !== "string" || !/^\d+$/.test(auth.value) || BigInt(auth.value) !== BigInt(req.amount)) throw new Error("PAYMENT_AMOUNT_MISMATCH");
   if (typeof auth.validBefore !== "string" || !/^\d+$/.test(auth.validBefore) || Number(auth.validBefore) <= Math.floor(Date.now() / 1000)) {
