@@ -12,7 +12,6 @@ const rpc = createPublicClient({ chain: base, transport: http(process.env.BASE_R
 export type PaymentRequirement = {
   scheme: "exact"; network: typeof NETWORK; asset: string; payTo: string;
   amount: string; maxTimeoutSeconds: number; extra?: Record<string, unknown>;
-  maxTimeoutSeconds: number; extra?: Record<string, unknown>;
 };
 export type PaymentPayload = { x402Version: number; resource?: { url?: string; description?: string; mimeType?: string }; accepted: { scheme: string; network: string; asset: string; amount: string; payTo: string; maxTimeoutSeconds?: number; extra?: Record<string, unknown> }; payload: Record<string, unknown> };
 
