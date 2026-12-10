@@ -160,8 +160,8 @@ export async function settleAndExecute(request: Request, args: {
     const id = inserted[0].id;
     await tx`INSERT INTO x402_payment_events(payment_id,event_type,event_key,details)
       VALUES (${id}, 'settled', ${`base:8453:${txHash}`}, ${JSON.stringify(receipt)}::jsonb)`;
-    await tx`INSERT INTO x402_agent_jobs(payment_id,idempotency_key,status)
-      VALUES (${id}, ${args.idempotencyKey}, 'queued')`;
+    await tx`INSERT INTO x402_agent_jobs(payment_id,idempotency_key,status,job_payload)
+      VALUES (${id}, ${args.idempotencyKey}, 'queued', ${JSON.stringify(args.job)}::jsonb)`;
     return id;
   });
 
