@@ -1,6 +1,6 @@
 import "server-only";
 import postgres from "postgres";
-import { createPublicClient, http, parseAbiItem, type Hex } from "viem";
+import { createPublicClient, decodeEventLog, http, parseAbiItem, type Hex } from "viem";
 import { base } from "viem/chains";
 
 const USDC_BASE = "0x833589fcd6edb6e08f4c7c32d4f71b54bdA02913" as const;
@@ -75,7 +75,7 @@ async function verifyBaseReceipt(txHash: string, req: PaymentRequirement, payer?
   const transfers = receipt.logs.flatMap((log) => {
     if (!same(log.address, req.asset)) return [];
     try {
-      const decoded = rpc.decodeEventLog({ abi: [TRANSFER], data: log.data, topics: log.topics });
+      const decoded = decodeEventLog({ abi: [TRANSFER], data: log.data, topics: log.topics });
       if (decoded.eventName !== "Transfer") return [];
       const args = decoded.args as { from: string; to: string; value: bigint };
       return [{ from: args.from, to: args.to, value: args.value.toString() }];
@@ -114,6 +114,7 @@ export async function settleAndExecute(request: Request, args: {
   const verified = await facilitator("verify", paymentPayload, paymentRequirements);
   if (verified.isValid !== true) throw new Error("FACILITATOR_VERIFY_NOT_VALID");
   const settled = await facilitator("settle", paymentPayload, paymentRequirements);
+  if (settled.success !== true) throw new Error("FACILITATOR_SETTLEMENT_NOT_SUCCESSFUL");
   const txHash = String(settled.transaction || settled.txHash || "");
   if (!txHash) throw new Error("FACILITATOR_SETTLEMENT_TX_MISSING");
   const payer = typeof settled.payer === "string" ? settled.payer : undefined;
