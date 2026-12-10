@@ -66,11 +66,11 @@ function readPaymentHeader(request: Request): PaymentPayload {
   return p;
 }
 
-function validateAuthorization(payment: PaymentPayload, req: PaymentRequirement) {
+export function validateAuthorization(payment: PaymentPayload, req: PaymentRequirement) {
   const auth = payment.payload?.authorization as Record<string, unknown> | undefined;
   if (!auth || typeof auth !== "object") throw new Error("PAYMENT_AUTHORIZATION_MISSING");
   if (typeof auth.to !== "string" || !same(auth.to, req.payTo)) throw new Error("PAYMENT_RECIPIENT_MISMATCH");
-  if (typeof auth.value !== "string" || BigInt(auth.value) !== BigInt(req.maxAmountRequired)) throw new Error("PAYMENT_AMOUNT_MISMATCH");
+  if (typeof auth.value !== "string" || !/^\\d+$/.test(auth.value) || BigInt(auth.value) !== BigInt(req.maxAmountRequired)) throw new Error("PAYMENT_AMOUNT_MISMATCH");
   if (typeof auth.validBefore !== "string" || !/^\\d+$/.test(auth.validBefore) || Number(auth.validBefore) <= Math.floor(Date.now() / 1000)) {
     throw new Error("PAYMENT_AUTHORIZATION_EXPIRED");
   }
@@ -82,7 +82,7 @@ function validateAuthorization(payment: PaymentPayload, req: PaymentRequirement)
   return auth.from;
 }
 
-async function verifyBaseReceipt(txHash: string, req: PaymentRequirement, payer?: string) {
+export function assertMatchingBaseTransfer(\n  transfers: Array<{ token: string; from: string; to: string; value: string }>,\n  req: PaymentRequirement,\n  payer?: string\n) {\n  const matches = transfers.filter((t) =>\n    same(t.token, req.asset) && same(t.to, req.payTo) &&\n    /^\\d+$/.test(t.value) && t.value === req.maxAmountRequired &&\n    (!payer || same(t.from, payer))\n  );\n  if (matches.length !== 1) throw new Error('BASE_USDC_TRANSFER_MISMATCH');\n  return matches[0];\n}\nasync function verifyBaseReceipt(txHash: string, req: PaymentRequirement, payer?: string) {
   if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) throw new Error("INVALID_SETTLEMENT_TX_HASH");
   const receipt = await rpc.getTransactionReceipt({ hash: txHash as Hex });
   if (receipt.status !== "success") throw new Error("BASE_TRANSACTION_FAILED");
