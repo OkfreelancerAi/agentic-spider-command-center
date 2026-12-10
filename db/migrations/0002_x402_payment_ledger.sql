@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS x402_payments (
   recipient_address TEXT NOT NULL,
   amount_atomic NUMERIC(78,0) NOT NULL CHECK (amount_atomic > 0),
   payer_address TEXT,
+  authorization_nonce TEXT NOT NULL,
   facilitator_payment_id TEXT UNIQUE,
   transaction_hash TEXT UNIQUE,
   block_number BIGINT,
@@ -20,7 +21,8 @@ CREATE TABLE IF NOT EXISTS x402_payments (
   execution_result JSONB,
   failure_code TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE(network, payer_address, authorization_nonce)
 );
 CREATE INDEX IF NOT EXISTS x402_payments_status_created_idx ON x402_payments(status, created_at);
 CREATE TABLE IF NOT EXISTS x402_payment_events (
