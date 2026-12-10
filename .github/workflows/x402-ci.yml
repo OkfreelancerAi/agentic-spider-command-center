@@ -1,0 +1,33 @@
+name: x402 release checks
+
+on:
+  pull_request:
+    branches:
+      - feat/revenue-community-marketplace
+  push:
+    branches:
+      - feat/base-x402-settlement-gate
+
+permissions:
+  contents: read
+
+concurrency:
+  group: x402-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run adversarial payment tests
+        run: npm test
+      - name: Build and type-check Next.js application
+        run: npm run build
