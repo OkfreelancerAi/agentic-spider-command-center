@@ -147,16 +147,27 @@ export async function settleAndExecute(request: Request, args: {
   }
   const paymentId = reservation[0].id;
 
-  const verified = await facilitator("verify", paymentPayload, paymentRequirements);
-  if (verified.isValid !== true || (typeof verified.payer === "string" && !same(verified.payer, auth.from))) throw new Error("FACILITATOR_VERIFY_NOT_VALID");
-  const settled = await facilitator("settle", paymentPayload, paymentRequirements);
-  if (settled.success !== true) throw new Error("FACILITATOR_SETTLEMENT_NOT_SUCCESSFUL");
-  if (settled.network !== NETWORK) throw new Error("FACILITATOR_NETWORK_MISMATCH");
-  const txHash = String(settled.transaction || "");
-  if (!txHash) throw new Error("FACILITATOR_SETTLEMENT_TX_MISSING");
-  const payer = typeof settled.payer === "string" ? settled.payer : auth.from;
-  if (!same(payer, auth.from)) throw new Error("FACILITATOR_PAYER_MISMATCH");
-  const receipt = await verifyBaseReceipt(txHash, paymentRequirements, payer);
+  let verified: Record<string, unknown>;
+  let settled: Record<string, unknown>;
+  let txHash: string;
+  let receipt: Awaited<ReturnType<typeof verifyBaseReceipt>>;
+  try {
+    verified = await facilitator("verify", paymentPayload, paymentRequirements);
+    if (verified.isValid !== true || (typeof verified.payer === "string" && !same(verified.payer, auth.from))) throw new Error("FACILITATOR_VERIFY_NOT_VALID");
+    settled = await facilitator("settle", paymentPayload, paymentRequirements);
+    if (settled.success !== true) throw new Error("FACILITATOR_SETTLEMENT_NOT_SUCCESSFUL");
+    if (settled.network !== NETWORK) throw new Error("FACILITATOR_NETWORK_MISMATCH");
+    txHash = String(settled.transaction || "");
+    if (!txHash) throw new Error("FACILITATOR_SETTLEMENT_TX_MISSING");
+    const payer = typeof settled.payer === "string" ? settled.payer : auth.from;
+    if (!same(payer, auth.from)) throw new Error("FACILITATOR_PAYER_MISMATCH");
+    receipt = await verifyBaseReceipt(txHash, paymentRequirements, payer);
+  } catch (error) {
+    // Settlement may have succeeded even if the response or RPC lookup failed.
+    // Preserve the reservation for reconciliation; never retry the facilitator blindly.
+    await sql`UPDATE x402_payments SET status='reconciling', failure_code='SETTLEMENT_OUTCOME_REQUIRES_RECONCILIATION', updated_at=now() WHERE id=${paymentId} AND status='pending'`;
+    throw error;
+  }
 
   const payment = await sql.begin(async (tx) => {
     const updated = await tx`
