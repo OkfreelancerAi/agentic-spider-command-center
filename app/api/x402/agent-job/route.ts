@@ -40,7 +40,8 @@ export async function POST(request: NextRequest) {
       description,
       job: { type: "matrixbeater-agent-job", ask },
     });
-    return NextResponse.json({ ok: true, ...result }, { status: 200, headers: { "cache-control": "no-store" } });
+    const paymentResponse = Buffer.from(JSON.stringify({ success: true, transaction: result.transactionHash, network: "eip155:8453", payer: result.receipt.payer })).toString("base64");
+    return NextResponse.json({ ok: true, ...result }, { status: 200, headers: { "cache-control": "no-store", "PAYMENT-RESPONSE": paymentResponse } });
   } catch (error) {
     const code = error instanceof Error ? error.message : "PAYMENT_PROCESSING_FAILED";
     const status = code === "PAYMENT_SIGNATURE_REQUIRED" ? 402 :
