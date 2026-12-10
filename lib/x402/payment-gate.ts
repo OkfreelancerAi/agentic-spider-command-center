@@ -14,7 +14,7 @@ export type PaymentRequirement = {
   maxAmountRequired: string; resource: string; description: string; mimeType: string;
   maxTimeoutSeconds: number; extra?: Record<string, unknown>;
 };
-type PaymentPayload = { x402Version: number; scheme: string; network: string; payload: Record<string, unknown> };
+export type PaymentPayload = { x402Version: number; scheme: string; network: string; payload: Record<string, unknown> };
 
 function required(name: string): string {
   const value = process.env[name]?.trim();
@@ -59,13 +59,15 @@ function readPaymentHeader(request: Request): PaymentPayload {
   try { value = JSON.parse(Buffer.from(encoded, "base64").toString("utf8")); }
   catch { throw new Error("INVALID_PAYMENT_SIGNATURE_HEADER"); }
   if (!value || typeof value !== "object") throw new Error("INVALID_PAYMENT_PAYLOAD");
-  const p = value as PaymentPayload;
+  return validatePaymentEnvelope(value as PaymentPayload);
+}
+
+export function validatePaymentEnvelope(p: PaymentPayload) {
   if (p.x402Version !== 2 || p.scheme !== "exact" || p.network !== NETWORK || !p.payload) {
     throw new Error("PAYMENT_NETWORK_OR_SCHEME_MISMATCH");
   }
   return p;
 }
-
 export function validateAuthorization(payment: PaymentPayload, req: PaymentRequirement) {
   const auth = payment.payload?.authorization as Record<string, unknown> | undefined;
   if (!auth || typeof auth !== "object") throw new Error("PAYMENT_AUTHORIZATION_MISSING");
