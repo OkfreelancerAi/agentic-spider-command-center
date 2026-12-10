@@ -13,7 +13,7 @@ Every job must declare:
 - execution timeout, retry policy, and refund/support policy;
 - data sources used and whether any result is simulated or stale.
 
-The current `/api/x402/agent-job` accepts a free-form `ask`. That is a technical payment-gate demonstration, not yet a complete commercial product. Add product-specific schemas and measured service-level limits before advertising it.
+The current `/api/x402/agent-job` accepts a free-form `ask`. The first-party worker currently returns a deterministic Genius strategy blueprint; it explicitly marks `liveResearch=false` and zero evidence sources. This is a narrow paid strategy-template product, not verified live research. Add source retrieval, provenance, product-specific schemas and measured service-level limits before marketing it as research.
 
 ## P0 — required before accepting production payments
 
@@ -34,7 +34,7 @@ The current `/api/x402/agent-job` accepts a free-form `ask`. That is a technical
    - The payment route reserves the idempotency key and EIP-3009 nonce before facilitator settlement. The settled payment and serialized job payload are committed with one queued outbox row.
    - The authenticated dispatcher claims queued jobs using a row lock with `SKIP LOCKED`, a lease owner, and an attempt counter. Only the lease holder may finalize the row.
    - The worker must store the idempotency key in its own durable store and return the original result for repeats. A network timeout is an *unknown outcome*, not proof that execution failed.
-   - The dispatcher marks network timeouts and ambiguous 5xx outcomes `unknown/reconciling`; it does not blindly retry them. A future worker status/reconciliation contract must prove whether the original effect committed before a retry is permitted.
+   - The dispatcher queries the worker's authenticated GET status endpoint after ambiguous outcomes. It marks completed work from the durable result, requeues only when the worker authoritatively reports no record (always with the same idempotency key), and otherwise leaves the payment `unknown/reconciling`.
    - Add dead-letter/reconciliation handling and an operator replay tool that cannot bypass settlement checks.
 
 4. **Abuse and operational controls**
@@ -84,3 +84,14 @@ The x402 branch adds a challenge, facilitator calls, Base receipt inspection, a 
 
 ## Cost evidence and profit calculation
 Migration `0004_x402_profitability_ledger.sql` adds `x402_job_costs` and `x402_job_profitability`. Cost rows must include a source and reference; non-USDC costs must be converted to USDC atomic units with a documented rate/source in `conversion_note`. The view reports gross, recorded cost, and net USDC-equivalent amounts only for completed jobs with verified settlement receipts. A positive view value is not independently audited profit until every material cost category is entered and its evidence checked.
+
+
+## First-party worker configuration
+
+The default worker is deployed inside the same Next.js/Vercel project at `/api/x402/worker/execute`. The dispatcher derives its HTTPS URL from Vercel's deployment hostname, so no separately hosted worker URL is required for this first-party mode. External worker overrides still require an exact HTTPS hostname allowlist.
+
+The current worker product is deliberately transparent: it generates a deterministic Genius Strategy Blueprint from the customer's ask. It does not claim live crawling, external evidence, or verified source citations. The worker-side idempotency ledger is introduced by migration `0005_x402_worker_idempotency.sql`.
+
+Run `npm run db:migrate` only after a production-ready PostgreSQL `DATABASE_URL` is configured. The runner records applied migration filenames in `schema_migrations`. Verify the table and migration rows after execution; do not infer migration success from a successful deployment.
+
+Vercel must have server-only Sensitive variables configured for the intended environment: `DATABASE_URL`, `X402_FACILITATOR_URL`, `X402_PAY_TO_BASE`, `X402_AGENT_WORKER_TOKEN`, and `X402_DISPATCH_TOKEN`. `BASE_RPC_URL` may use the public Base RPC default. Do not put any of these in `NEXT_PUBLIC_*` variables. The first-party worker uses Vercel's built-in `VERCEL_URL` and does not require `X402_AGENT_WORKER_URL` or `X402_AGENT_WORKER_HOSTS`.
