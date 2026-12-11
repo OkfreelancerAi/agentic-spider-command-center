@@ -6,6 +6,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const sql = postgres(process.env.DATABASE_URL || "", { max: 3, idle_timeout: 20, connect_timeout: 5 });
 
+type ClaimedJob = { id: string; payment_id: string; idempotency_key: string; job_payload: unknown; attempt_count: number };
+
 function authorized(request: NextRequest) {
   const expected = process.env.X402_DISPATCH_TOKEN;
   const supplied = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "") || "";
@@ -86,7 +88,7 @@ async function dispatchOne() {
     if (!rows.length) return null;
     await tx`UPDATE x402_payments SET status='executing', execution_started_at=COALESCE(execution_started_at, now()), updated_at=now() WHERE id=${rows[0].payment_id} AND status IN ('settled','executing')`;
     return rows[0];
-  });
+  }) as ClaimedJob | null;
   if (!claimed) return { dispatched: false, reason: "QUEUE_EMPTY" };
 
   try {
