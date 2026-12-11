@@ -42,7 +42,7 @@ export default function CommandCenter() {
     {
       id: "boot",
       type: "system",
-      text: `Agentic Spider online. Connect a wallet to sign — payout addresses are receive-only. Operator ${OWNER_LINKS.x} · Farcaster ${OWNER_LINKS.farcaster}`,
+      text: `Agentic Spider preview online. Wallet connections are read-only: no transaction signing, token approvals, or transfers. Payout addresses are receive-only. Operator ${OWNER_LINKS.x} · Farcaster ${OWNER_LINKS.farcaster}`,
     },
   ]);
   const [swarm, setSwarm] = useState<SpiderSwarm | null>(null);
