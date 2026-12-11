@@ -42,7 +42,7 @@ export default function CommandCenter() {
     {
       id: "boot",
       type: "system",
-      text: `Agentic Spider online. Connect a wallet to sign — payout addresses are receive-only. Operator ${OWNER_LINKS.x} · Farcaster ${OWNER_LINKS.farcaster}`,
+      text: `Agentic Spider preview online. Wallet connections are read-only: no transaction signing, token approvals, or transfers. Payout addresses are receive-only. Operator ${OWNER_LINKS.x} · Farcaster ${OWNER_LINKS.farcaster}`,
     },
   ]);
   const [swarm, setSwarm] = useState<SpiderSwarm | null>(null);
@@ -423,6 +423,7 @@ export default function CommandCenter() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
+      <div role="status" className="border-b border-amber-500/30 bg-amber-950/40 px-4 py-3 text-center text-xs text-amber-100">Security notice: preview mode is read-only. Never enter a seed phrase or private key. This app does not sign transactions, request token approvals, or transfer assets.</div>
       <header className="border-b border-zinc-800 bg-surface/80 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3">
           <div className="flex items-center gap-3">
@@ -465,7 +466,7 @@ export default function CommandCenter() {
                 onClick={connectBase}
                 className="rounded-md bg-accent px-3 py-1.5 font-medium text-white hover:bg-accent/90"
               >
-                Connect wallet
+                Connect wallet (read-only)
               </button>
             )}
           </div>
@@ -569,7 +570,7 @@ export default function CommandCenter() {
                   </>
                 ) : (
                   <button onClick={connectBase} className="mt-2 w-full rounded-md bg-accent px-3 py-2 text-sm font-medium text-white">
-                    Connect wallet
+                    Connect wallet (read-only)
                   </button>
                 )}
               </div>
@@ -592,7 +593,7 @@ export default function CommandCenter() {
                     }
                     className="mt-2 w-full rounded-md border border-zinc-700 px-3 py-2 text-sm hover:bg-zinc-800"
                   >
-                    Connect wallet
+                    Connect wallet (read-only)
                   </button>
                 )}
               </div>
